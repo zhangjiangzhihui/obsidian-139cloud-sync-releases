@@ -1,0 +1,91 @@
+name: Publish BRAT Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - main.js
+      - manifest.json
+      - styles.css
+      - .github/workflows/publish-brat-release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-brat-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout distribution artifacts
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate compiled plugin files
+        id: validate
+        run: |
+          node --input-type=module <<'EOF'
+          import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+          import { join } from "node:path";
+
+          const ID = "obsidian-139cloud-sync";
+          const SEMVER_RE = /^\d+\.\d+\.\d+$/;
+          const NAMES = ["main.js", "manifest.json", "styles.css"];
+
+          const files = Object.fromEntries(NAMES.map((name) => [name, readFileSync(name, "utf8")]));
+          const manifest = JSON.parse(files["manifest.json"]);
+          if (
+            manifest.id !== ID ||
+            !SEMVER_RE.test(manifest.version) ||
+            manifest.isDesktopOnly !== false ||
+            !SEMVER_RE.test(manifest.minAppVersion)
+          ) {
+            throw new Error("Unexpected manifest identity");
+          }
+
+          if (
+            NAMES.some((name) => !files[name]) ||
+            /sourceMappingURL=|-----BEGIN (?:EC |RSA )?PRIVATE KEY-----/.test(files["main.js"])
+          ) {
+            throw new Error("Distribution files are not a clean production build");
+          }
+
+          const outDir = join(process.env.RUNNER_TEMP, "brat-assets");
+          mkdirSync(outDir, { recursive: true });
+          const repo = process.env.GITHUB_REPOSITORY || "zhangjiangzhihui/obsidian-139cloud-sync-releases";
+          const notes = [
+            `Obsidian 139 Cloud Sync v${manifest.version}`,
+            "",
+            `- BRAT 安装与自动更新：在 BRAT 中添加仓库 \`${repo}\``,
+            "- 插件内一键更新：设置 → 中国移动云盘同步 → 工具箱 → 检查并更新",
+            "- 仅包含编译产物（`main.js`、`manifest.json`、`styles.css`），不含项目源码",
+          ].join("\n");
+          writeFileSync(join(outDir, "release-notes.md"), notes, "utf8");
+
+          appendFileSync(process.env.GITHUB_OUTPUT, `version=${manifest.version}\n`);
+          appendFileSync(process.env.GITHUB_OUTPUT, `notes_file=${join(outDir, "release-notes.md")}\n`);
+          EOF
+
+      - name: Publish GitHub Release for BRAT
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.validate.outputs.version }}
+          NOTES_FILE: ${{ steps.validate.outputs.notes_file }}
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Release $VERSION already exists; skipping."
+            exit 0
+          fi
+
+          gh release create "$VERSION" \
+            main.js \
+            manifest.json \
+            styles.css \
+            --target "$GITHUB_SHA" \
+            --title "$VERSION" \
+            --notes-file "$NOTES_FILE"

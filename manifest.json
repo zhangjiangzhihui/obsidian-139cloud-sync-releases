@@ -1,7 +1,7 @@
 {
   "id": "obsidian-139cloud-sync",
   "name": "中国移动云盘同步 (139 Cloud Sync)",
-  "version": "0.1.3",
+  "version": "0.1.6",
   "minAppVersion": "1.5.0",
   "description": "使用中国移动云盘（139云盘）安全同步你的 Obsidian 笔记库：支持跨端直连、SHA-256 三方增量对比、冲突双份保留与断网可恢复原子替换。",
   "author": "Antigravity & Codex",
